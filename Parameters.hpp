@@ -394,4 +394,66 @@ std::optional<std::vector<std::vector<std::string>>> extractSFunctionMaskTable(S
     }
     return result;
 }
+
+// Extract the trailing joint_order / body_names string-cell parameters
+// used for URDF name-based joint/body selection. They sit directly after
+// the standard parameters, so pass the index of joint_order; body_names is
+// expected at firstIndex + 1. Empty cell arrays mean "no selection".
+// Returns false (and sets the S-function error status) on read failure.
+inline bool extractSelectionParameters(SimStruct *S, int firstIndex,
+                                       std::vector<std::string> *joint_order,
+                                       std::vector<std::string> *body_names)
+{
+    // An empty parameter (e.g. mask value []) means "no selection"; the
+    // cell-array extractor below would reject it as a non-cell, so handle
+    // empty/non-cell-but-empty inputs here.
+    auto extractOne = [&](int idx, std::vector<std::string> *out) -> bool {
+        if (ssGetNumSFcnParams(S) > idx)
+        {
+            const mxArray *param = ssGetSFcnParam(S, idx);
+            if (param != nullptr && mxGetNumberOfElements(param) == 0)
+            {
+                out->clear();
+                return true;
+            }
+            // A char vector is accepted as a ';'-separated name list, matching
+            // the .slx mask behavior where users may type 'a;b;c' directly.
+            if (param != nullptr && mxIsChar(param))
+            {
+                char *str = mxArrayToString(param);
+                if (str == nullptr)
+                    return false;
+                out->clear();
+                std::string s(str);
+                mxFree(str);
+                size_t pos = 0;
+                while (pos <= s.size())
+                {
+                    size_t sep = s.find(';', pos);
+                    std::string name = s.substr(pos, sep == std::string::npos ? sep : sep - pos);
+                    size_t b = name.find_first_not_of(" \t\r\n");
+                    size_t e = name.find_last_not_of(" \t\r\n");
+                    if (b != std::string::npos)
+                        out->push_back(name.substr(b, e - b + 1));
+                    if (sep == std::string::npos)
+                        break;
+                    pos = sep + 1;
+                }
+                return true;
+            }
+        }
+        auto v = extractSFunctionParameter<std::vector<std::string>>(S, idx);
+        if (!v.has_value())
+            return false;
+        *out = v.value();
+        return true;
+    };
+    if (!extractOne(firstIndex, joint_order) ||
+        !extractOne(firstIndex + 1, body_names))
+    {
+        ssSetErrorStatus(S, "Cannot read joint_order/body_names parameters");
+        return false;
+    }
+    return true;
+}
 #endif

@@ -398,8 +398,10 @@ std::optional<std::vector<std::vector<std::string>>> extractSFunctionMaskTable(S
 // Extract the trailing joint_order / body_names string-cell parameters
 // used for URDF name-based joint/body selection. They sit directly after
 // the standard parameters, so pass the index of joint_order; body_names is
-// expected at firstIndex + 1. Empty cell arrays mean "no selection".
-// Returns false (and sets the S-function error status) on read failure.
+// expected at firstIndex + 1 and may be nullptr for variants that do not
+// use body selection (e.g. mass-only). Empty cell arrays mean "no
+// selection". Returns false (and sets the S-function error status) on read
+// failure.
 inline bool extractSelectionParameters(SimStruct *S, int firstIndex,
                                        std::vector<std::string> *joint_order,
                                        std::vector<std::string> *body_names)
@@ -449,7 +451,8 @@ inline bool extractSelectionParameters(SimStruct *S, int firstIndex,
         return true;
     };
     if (!extractOne(firstIndex, joint_order) ||
-        !extractOne(firstIndex + 1, body_names))
+        (body_names != nullptr &&
+         !extractOne(firstIndex + 1, body_names)))
     {
         ssSetErrorStatus(S, "Cannot read joint_order/body_names parameters");
         return false;
